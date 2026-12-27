@@ -472,9 +472,15 @@ def locked_files(conf: Config, *, verify: bool = True) -> dict | None:
     return data
 
 
-def tool_requirements(language: str, version: str | None = None) -> None:
+def _tool_error(tool: str, minimum: str, found: str | None) -> str | None:
     from tarawasm.toolchains.catalog import version_tuple
 
+    if found is None or version_tuple(found) < version_tuple(minimum):
+        return f"Tarantool SDK requires {tool} >= {minimum}."
+    return None
+
+
+def tool_requirements(language: str, version: str | None = None) -> None:
     requirement = release(version)["minimum_tools"].get(language)
     if requirement:
         tool, minimum = requirement
@@ -483,8 +489,9 @@ def tool_requirements(language: str, version: str | None = None) -> None:
             text=True,
         )
         found = re.search(r"\d+\.\d+\.\d+", output)
-        if found is None or version_tuple(found[0]) < version_tuple(minimum):
-            raise BackendError(f"Tarantool SDK requires {tool} >= {minimum}.")
+        error = _tool_error(tool, minimum, found[0] if found else None)
+        if error:
+            raise BackendError(error)
 
 
 def build_args(conf: Config, args: list[str]) -> list[str]:
@@ -503,30 +510,12 @@ def build_args(conf: Config, args: list[str]) -> list[str]:
     return args
 
 
-def postprocess_commands(conf: Config, output: Path) -> tuple[Command, ...]:
-    """Apply SDK-owned Python compatibility fixes before component publication."""
-    if conf.language != "python":
-        return ()
+def bind_commands(conf: Config, commands: tuple[Command, ...]) -> tuple[Command, ...]:
     data = locked_files(conf)
     if data is None:
-        return ()
-    script = release(data["version"]).get("python", {}).get("patch_socket_errors")
-    if not script:
-        return ()
-    relative = SDK / "python" / script
-    if str(relative) not in data["files"]:
-        raise BackendError("Python SDK socket patch is not pinned in the project lock.")
-    return (
-        Command(("wasm-tools", "strip", "--all", str(output), "-o", str(output))),
-        Command(
-            ("python3", "-I", "-B", str(conf.project_root / relative), str(output))
-        ),
-    )
-
-
-def bind_commands(conf: Config, commands: tuple[Command, ...]) -> tuple[Command, ...]:
-    if locked_files(conf) is None:
         return commands
+    if conf.language == "python":
+        tool_requirements(conf.language, data["version"])
     if conf.language == "go":
         command = commands[-1]
         return (Command(command.argv, {**command.env, "GOFLAGS": "-mod=readonly"}),)
@@ -597,10 +586,9 @@ def dependency_locks(conf: Config):
 
 
 def inspect_inputs(conf: Config, report: dict) -> None:
-    """Extend doctor with SDK integrity and the SDK's stricter tool minimums."""
+    """Extend doctor with SDK integrity and the SDK's tool requirements."""
     if not (conf.project_root / LOCK).exists():
         return
-    from tarawasm.toolchains.catalog import version_tuple
 
     detail = "project SDK inputs verified"
     status = "ready"
@@ -626,15 +614,11 @@ def inspect_inputs(conf: Config, report: dict) -> None:
     if requirement:
         tool, minimum = requirement
         for row in report["tools"]:
-            if (
-                row["tool"] == tool
-                and row.get("version")
-                and version_tuple(row["version"]) < version_tuple(minimum)
-            ):
-                row.update(
-                    status="incompatible", detail=f"Tarantool SDK requires >= {minimum}"
-                )
-                status = "incompatible"
+            if row["tool"] == tool and row.get("version"):
+                error = _tool_error(tool, minimum, row["version"])
+                if error:
+                    row.update(status="incompatible", detail=error)
+                    status, detail = "incompatible", error
     report["tools"].append(
         {
             "tool": "tarantool-sdk",

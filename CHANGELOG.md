@@ -8,6 +8,9 @@ use [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Breaking changes
 
+- Tarawasm now supports only Tarantool-Wasm SDK 0.2.0 and its
+  `tarantool:tarantool@0.3.0` WIT package. Projects locked to SDK 0.1.0
+  must [migrate to a new project](docs/tarantool.md#upgrade-the-sdk).
 - Python projects require `componentize-py` 0.26.0 or later. Replace
   `wit_world` imports with `wit` and register exports with guest decorators.
   `tarawasm bind` writes editor bindings to `.tarawasm/python-bindings/`.
@@ -16,17 +19,14 @@ use [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `init --existing` configures a project from its WIT and existing source
   files without generating starter code or replacing dependency manifests.
-- Tarantool project initialization with the verified `tarantool-wasm-rs` 0.1.0
-  SDK, an empty application world with configurable package/world names,
-  language dependency locks and a project-local
-  `.rocks/lib/tarantool/wasm.so` runtime on Linux x86-64 and macOS arm64.
-- Selectable Tarantool SDK releases with pinned dependencies; existing projects
-  keep their selected release.
+- Tarantool project initialization with a verified SDK, an empty application world
+  with configurable package and world names, language dependency locks and a
+  project-local `.rocks/lib/tarantool/wasm.so` runtime on Linux x86-64 and
+  macOS arm64.
 - `tarawasm tarantool setup` to install SDK/runtime dependencies for existing
   projects without rewriting application source, and SDK integrity/compatibility
   diagnostics in `doctor`.
-- Automatic SSL and asyncio name resolution for Python Tarantool projects,
-  including the SDK's socket-error compatibility fix during builds.
+- Automatic SSL and asyncio name resolution for Python Tarantool projects.
 - Tarantool usage guide with examples for SDK setup, deferred Python imports
   and HTTPS CA configuration.
 

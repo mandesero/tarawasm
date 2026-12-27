@@ -2,6 +2,9 @@
 
 ## Create and build
 
+Tarawasm supports Tarantool-Wasm SDK 0.2.0. The Python example uses the
+default `componentize-py` 0.26.0 toolchain.
+
 ```sh
 tarawasm init --target tarantool --lang python \
   --package acme:orders@1.2.3 --world user-service ./orders
@@ -48,16 +51,8 @@ must allow name lookup (`allow_ip_name_lookup = true` in `wasm.load` options).
 
 Tarantool needs OpenSSL 3 runtime libraries for TLS (`libssl3` on Ubuntu 22.04,
 `brew install openssl@3` on macOS). The native module loads them dynamically.
-See the [SDK SSL port](https://github.com/tarantool/tarantool-wasm-rs/blob/v0.1.0/guests/python/ports/ssl/README.md)
+See the [SDK SSL port](https://github.com/tarantool/tarantool-wasm-rs/blob/v0.2.0/guests/python/ports/ssl/README.md)
 for permissions, certificate handling and compatibility limits.
-
-Python/Tarantool builds automatically strip custom sections and apply the locked
-SDK's supplied `patch_socket_errors` implementation before validating and
-publishing the component.
-This fixes the pinned componentize-py 0.25.1 socket-errno mapper. Debug/custom
-metadata is removed; other Python builds retain their normal behavior. An
-unsupported mapper fails the build and preserves the previous successful output.
-Future release entries can disable the patch once their toolchain fixes the issue.
 
 ### Build-time imports and runtime calls
 
@@ -91,9 +86,9 @@ package version and the features your application uses.
 
 ### HTTP client example with urllib3
 
-The following example uses SDK 0.1.0 and `urllib3` 2.8.0. Install the package in
-a project-local directory and explicitly include that directory on the build
-Python path; this works with local and Docker toolchains:
+This example uses SDK 0.2.0, the local Python toolchain and `urllib3` 2.8.0.
+Install the package in a project-local directory and include that directory
+on the build Python path.
 
 ```sh
 tarawasm init --target tarantool --lang python ./http-app
@@ -107,7 +102,7 @@ Add the `get` export to `wit/app.wit`, retaining the SDK includes and import:
 package example:app@0.1.0;
 
 world app {
-  include tarantool:tarantool/guest@0.2.0;
+  include tarantool:tarantool/guest@0.3.0;
   import docs:adder/ssl-bio@0.1.3;
   export get: func(host: string) -> string;
 }
@@ -127,14 +122,15 @@ import mimetypes
 import queue
 import zlib
 
-import wit_world
+import wit
 from twr_python_sdk import tarantool
 
 # Include urllib3 without executing its SSL capability queries at build time.
 twr_python_sdk.freeze_packages("urllib3")
 
 
-class WitWorld(wit_world.WitWorld):
+@wit.guest
+class WitWorld(wit.WorldExports):
     def get(self, host: str) -> str:
         import urllib3
 
@@ -160,8 +156,8 @@ tarawasm bind
 tarawasm build -- --python-path .tarawasm/site-packages
 ```
 
-Bindings are generated in `wit_world/`. `bind` preserves the application code
-in `main.py`; after future WIT changes, update its implementations yourself.
+`bind` writes editor bindings to `.tarawasm/python-bindings/` and preserves
+`main.py`. Update the implementations in `main.py` after changing the WIT.
 The resulting component is `dist/app.wasm`.
 
 ### HTTPS certificates and the guest environment
@@ -243,23 +239,22 @@ The runtime platform defaults to the CLI host, including with
 deployment, or `--sdk-only` to omit the runtime. To change a managed platform,
 use `tarawasm tarantool setup --runtime-platform linux-x86_64 --upgrade`.
 `--sdk-only --upgrade` stops managing the runtime without deleting its file.
-Here `--upgrade` changes platform management; it does not upgrade the SDK release.
 
-## Choose a release
+## Upgrade the SDK
 
-The installed release catalog is
-[`tarawasm/tarantool-releases.json`](../tarawasm/tarantool-releases.json).
-`tarawasm init --help` lists its verified releases and default. Select one with
-`--tarantool-wasm-version <version>` during initialization. Unknown versions are
-rejected; no command silently falls back to the latest upstream release.
+The [release catalog](../tarawasm/tarantool-releases.json) contains only
+SDK 0.2.0. Tarawasm rejects older versions in `--tarantool-wasm-version`
+and `tarawasm.tarantool.lock.json`. The `setup --upgrade` option changes
+runtime platform management and leaves the SDK version unchanged.
 
-Updating tarawasm can add supported releases and change the default for **new**
-projects. Existing projects keep `lock.version`, its checksums and tool minimums.
-Old catalog entries remain available for restoration. SDK/WIT/dependency migration
-is explicit: initialize a separate project with the desired release, port your
-application contract/source, resolve its language locks and run integration tests
-before adopting it. Do not edit a lock's version alone or use `setup --upgrade`
-as a release migration.
+To migrate a project from SDK 0.1.0, run `tarawasm init --target tarantool`
+in a new directory with the same language, package and world. Keep the new
+SDK dependencies and lock file. Copy your application types and exports
+into the new WIT, keeping the generated Tarantool imports at version 0.3.0.
+Port your implementation and restore any application dependencies.
+For Python, use `import wit` and the guest decorators shown in the
+[Python examples](../README.md#python). Run `tarawasm bind`, `tarawasm build`
+and your integration tests before switching to the new project.
 
 ## Add a supported release (maintainers)
 
@@ -267,12 +262,11 @@ as a release migration.
    [upstream releases](https://github.com/tarantool/tarantool-wasm-rs/releases).
    Download the SDK and each supported native module; compare their SHA256 with
    the published asset digests. Inspect the SDK's package manifests and WIT.
-2. Append an entry under `releases` in the catalog. Preserve existing entries and
-   record independent Go-module, NuGet, WIT and MessagePack versions, tool
-   minimums, includes and artifact hashes. If newer compilers are needed, update
-   the existing toolchain catalog and its verified tool-release checksums too. The Python dependency entry specifies
-   its source URL, SHA256 and extracted directory. Shared installation paths are
-   stable project-layout contracts, not settings to change for a new release.
+2. Add the candidate under `releases` in the catalog. Record the Go module,
+   NuGet, WIT and MessagePack versions, tool minimums, includes and artifact
+   hashes. For MessagePack, include the source URL, SHA256 and extracted
+   directory. If the SDK requires new compilers, update the toolchain catalog
+   and its verified tool checksums. Keep shared installation paths stable.
 3. Test the candidate without changing the default. Prepare the five native
    toolchains and Tarantool on Linux, then run:
 
@@ -285,7 +279,7 @@ as a release migration.
    add application exports, extend WIT with a record/optional interface and check
    real Tarantool data. Also verify the supported macOS runtime and CLI package
    formats (wheel/standalone).
-4. Set `default` after compatibility is established. The focused
+4. Set `default` to the verified release and remove the previous entry. The
    `Tarantool integration` Ubuntu workflow validates the default for all five SDKs
    on PRs, master pushes and manual runs; a skipped SDK case fails its job.
 5. Ship the catalog with a tarawasm release and describe compatibility changes.

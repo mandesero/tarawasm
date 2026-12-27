@@ -12,18 +12,11 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from utils import CLI_MODES, cli_mode_available, run_cli, run_tool
+from utils import CLI_MODES, cli_mode_available, run_cli
 
 from tarawasm.backends import get_backend
 from tarawasm.backends.base import BackendError
-from tarawasm.tarantool import (
-    LOCK,
-    RUNTIME,
-    SDK,
-    host_platform,
-    release,
-    tool_requirements,
-)
+from tarawasm.tarantool import LOCK, RUNTIME, SDK, host_platform, tool_requirements
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE = os.environ.get("TARAWASM_TARANTOOL_WASM_VERSION") or None
@@ -81,7 +74,7 @@ print('Tarantool application OK')
 os.exit(0)
 """
 SOURCES = {
-    "python": """import wit_world
+    "python": """import wit
 from twr_python_sdk import tarantool
 
 # These stdlib dependencies must exist when urllib3 is imported at runtime.
@@ -94,7 +87,8 @@ import zlib
 
 twr_python_sdk.freeze_packages("urllib3")
 
-class WitWorld(wit_world.WitWorld):
+@wit.guest
+class WitWorld(wit.WorldExports):
     def create_user(self, id: int, name: str) -> str:
         tarantool.space["users"].insert((id, name))
         return name
@@ -183,11 +177,12 @@ public partial class UserServiceWorldExportsImpl : IUserServiceWorldExports {
 
 EXTENSIONS = {
     "python": """
-from wit_world import exports
-from wit_world.exports.users import User
+from wit.exports.acme import orders_v1
+from wit.exports.acme.orders_v1.users import User
 
 
-class Users(exports.Users):
+@orders_v1.users.guest
+class Users(orders_v1.Users):
     def get(self, id: int):
         row = tarantool.space["users"].get((id,))
         return None if row is None else User(int(row[0]), row[1])
@@ -486,12 +481,8 @@ def exercise(tmp_path, language, mode):
             ],
             check=True,
         )
-        bootstrap = source.read_text().partition("import wit_world")[0]
-        python_spec = release(json.loads((project / LOCK).read_text())["version"]).get(
-            "python", {}
-        )
-        if python_spec.get("ssl_import"):
-            assert "twr_python_sdk.install" in bootstrap
+        bootstrap = source.read_text().partition("import wit")[0]
+        assert "twr_python_sdk.install" in bootstrap
         content = bootstrap + content
     source.write_text(content)
     invoke(project, mode, "clean")
@@ -503,27 +494,6 @@ def exercise(tmp_path, language, mode):
     )
     invoke(project, mode, "build", *build_args)
     run_application(project, mode, "initial")
-    if language == "python":
-        version = json.loads((project / LOCK).read_text())["version"]
-        script = release(version).get("python", {}).get("patch_socket_errors")
-        if script:
-            output = project / "dist" / f"{WORLD}.wasm"
-            checked = output.with_name("socket-check.wasm")
-            shutil.copy2(output, checked)
-            before = checked.read_bytes()
-            run_tool(
-                project,
-                "python3",
-                "-I",
-                "-B",
-                str(SDK / "python" / script),
-                str(checked.relative_to(project)),
-                mode=mode,
-            )
-            assert (
-                checked.read_bytes() == before
-            ), "Build did not apply the SDK socket patch"
-            checked.unlink()
     lock_names = [
         LOCK,
         Path("Cargo.lock"),

@@ -793,7 +793,7 @@ def build(
         raise _fail(exc)
     temporary_output = conf.build_dir / "publish" / f"{resolved_world}.wasm"
     try:
-        from tarawasm.tarantool import build_command, postprocess_commands
+        from tarawasm.tarantool import build_command
 
         command = build_command(
             backend,
@@ -821,8 +821,6 @@ def build(
             )
             if finish:
                 _run(finish, dry_run=True)
-            for postprocess in postprocess_commands(conf, temporary_output):
-                _run(postprocess, dry_run=True)
             click.echo(f"Would publish verified component to {resolved_output}")
             return
         temporary_output.parent.mkdir(parents=True, exist_ok=True)
@@ -846,8 +844,6 @@ def build(
                     raise click.ClickException(
                         f"Build did not create expected artifact '{temporary_output}'."
                     )
-                for postprocess in postprocess_commands(conf, temporary_output):
-                    _run(postprocess)
                 try:
                     WitParser().parse(temporary_output)
                 except WitError as exc:
