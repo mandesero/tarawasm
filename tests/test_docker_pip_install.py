@@ -58,10 +58,11 @@ def test_docker_pip_install_unblocks_python_build(tmp_path, mode):
     run_cli(work_dir, "bind", mode=mode)
 
     (work_dir / "main.py").write_text(
-        "from wit_world import exports\n"
+        "from wit.exports.wasi import cli_v0_2\n"
         "import tarawasm_test_helper\n"
         "\n"
-        "class Run(exports.Run):\n"
+        "@cli_v0_2.run.guest\n"
+        "class Run(cli_v0_2.Run):\n"
         "    def run(self) -> None:\n"
         "        print(tarawasm_test_helper.banner())\n"
     )
@@ -261,10 +262,11 @@ def test_installed_cli_docker_uses_project_packages_not_host_site(tmp_path, mode
     bound = invoke("bind")
     assert bound.returncode == 0, bound.stdout + bound.stderr
     (project / "main.py").write_text(
-        "from wit_world import exports\n"
+        "from wit.exports.wasi import cli_v0_2\n"
         "import tarawasm_test_helper\n"
         "assert tarawasm_test_helper.banner() == 'helper-ok'\n"
-        "class Run(exports.Run):\n"
+        "@cli_v0_2.run.guest\n"
+        "class Run(cli_v0_2.Run):\n"
         "    def run(self) -> None:\n"
         "        print(tarawasm_test_helper.banner())\n"
     )

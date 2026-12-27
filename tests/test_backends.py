@@ -57,6 +57,40 @@ def test_generated_python_sources_are_syntactically_valid(model, tmp_path):
             compile(content, str(path), "exec")
 
 
+@pytest.mark.parametrize(
+    "version,expected",
+    [
+        ("", "model"),
+        ("@1.2.3", "model_v1"),
+        ("@0.1.3", "model_v0_1"),
+        ("@0.0.3", "model_v0_0_3"),
+        ("@0.2.0-draft", "model_v0_2_0_draft"),
+    ],
+)
+def test_python_export_modules_use_canonical_versions(tmp_path, version, expected):
+    wit = tmp_path / "model.wit"
+    wit.write_text(MODEL_WIT.replace("@0.1.0", version))
+    world = WitParser().parse(wit).select_world("service")
+    files = get_backend("python").initialize_files(world, wit, tmp_path)
+    assert f"@wit.exports.test.{expected}.api.guest" in files[Path("main.py")]
+    assert (
+        f"class Counter(wit.exports.test.{expected}.api.Counter):"
+        in files[Path("main.py")]
+    )
+
+
+def test_python_starter_and_bind_use_same_api(model, tmp_path):
+    wit, world = model
+    backend = get_backend("python")
+    files = backend.initialize_files(world, wit, tmp_path)
+    source = files[Path("main.py")]
+    bind = backend.bind_command(None, world=world.name, wit=wit, tool_args=[])
+    assert "@wit.guest\nclass WitWorld(wit.WorldExports):" in source
+    assert "counter = Counter" in source
+    assert set(files) == {Path("main.py")}
+    assert bind.argv[-1] == ".tarawasm/python-bindings"
+
+
 @pytest.mark.parametrize("language", backend_names())
 def test_backend_commands_are_argv_sequences(language, model, tmp_path):
     wit, world = model

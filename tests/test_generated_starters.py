@@ -18,6 +18,7 @@ EXPORTS = {
     "empty-interface": "export marker;",
     "resource-interface": "export handles;",
     "type-interface": "export data;",
+    "type-exports": "export data; export alias: interface { type value = u32; }",
     "singleton-tuple": "export roundtrip: func(value: tuple<u32>) -> tuple<u32>;",
     "resource-names": "export first; export first-foo;",
     "keywords": (
@@ -35,11 +36,8 @@ EXPORTS = {
         "export text: func(ret: string, err: u32) -> result<string, string>;"
     ),
     "resource-handles": "export borrowed;",
+    "resource-modules": "export main; export wit;",
 }
-
-
-class EmptyInterfaceCompilerError(RuntimeError):
-    """The specific upstream failure, excluding tarawasm init/bind regressions."""
 
 
 class DuplicateResourceCompilerError(RuntimeError):
@@ -51,29 +49,10 @@ class DuplicateResourceCompilerError(RuntimeError):
     "language,exports",
     [
         (language, exports)
-        for exports in ("direct", "interface", "mixed", "empty")
+        for exports in ("direct", "interface", "mixed", "empty", "empty-interface")
         for language in ("python", "js", "rust", "go", "c")
     ]
-    + [(language, "empty-interface") for language in ("js", "rust", "go", "c")]
-    + [
-        # componentize-py 0.25.1 / component-init-transform 0.2.0 miscopies an
-        # empty nested component: "unknown component 1: component index out of
-        # bounds". This is an upstream compiler bug, not an invalid WIT contract.
-        # Expected XFAIL keeps CI green; strict=True makes a successful build
-        # fail CI as XPASS so the upstream fix cannot go unnoticed. Once the
-        # supported compiler is fixed, remove this xfail mark, the diagnostic
-        # translation below and EmptyInterfaceCompilerError; keep the test case.
-        pytest.param(
-            "python",
-            "empty-interface",
-            marks=pytest.mark.xfail(
-                reason="componentize-py: empty exported interface produces an invalid component",
-                raises=EmptyInterfaceCompilerError,
-                strict=True,
-            ),
-        )
-    ]
-    + [(language, "resource-interface") for language in ("go", "rust", "c")]
+    + [(language, "resource-interface") for language in ("python", "go", "rust", "c")]
     + [(language, "keywords") for language in ("python", "js", "rust")]
     + [
         pytest.param(
@@ -85,6 +64,11 @@ class DuplicateResourceCompilerError(RuntimeError):
                 strict=True,
             ),
         ),
+        ("python", "type-exports"),
+        ("python", "resource-names"),
+        ("python", "resource-modules"),
+        ("python", "resource-handles"),
+        ("python", "inline-interface"),
         ("rust", "resource-names"),
         ("go", "type-interface"),
         ("rust", "singleton-tuple"),
@@ -121,6 +105,8 @@ def test_generated_starter_builds(tmp_path, mode, language, exports, capfd):
         "interface borrowed { resource token { constructor(); take: static func(value: borrow<token>); } consume: func(value: borrow<token>); roundtrip: func(value: token) -> token; }\n"
         "interface options { type maybe = option<u32>; check: func(value: maybe) -> maybe; }\n"
         "interface handles { resource token; }\n"
+        "interface main { resource token; }\n"
+        "interface wit { resource token; }\n"
         "interface data { record point { x: s32 } }\n"
         "interface first { resource token { constructor(); } resource foo-token { constructor(); } }\n"
         "interface first-foo { resource token { constructor(); } }\n"
@@ -142,7 +128,10 @@ def test_generated_starter_builds(tmp_path, mode, language, exports, capfd):
     )
     source = tmp_path / backend.default_source
     original = source.read_bytes()
+    contract = (wit / "calculator.wit").read_bytes()
     run_cli(tmp_path, "bind", mode=mode)
+    if (language, exports) == ("python", "mixed"):
+        run_cli(tmp_path, "bind", mode=mode)
     try:
         run_cli(tmp_path, "build", mode=mode)
     except subprocess.CalledProcessError as exc:
@@ -152,15 +141,13 @@ def test_generated_starter_builds(tmp_path, mode, language, exports, capfd):
             if "initializer.js" in captured.err and diagnostic in captured.err:
                 raise DuplicateResourceCompilerError(diagnostic) from exc
             raise AssertionError(captured.out + captured.err) from exc
-        if language == "python" and exports == "empty-interface":
-            captured = capfd.readouterr()
-            diagnostic = "unknown component 1: component index out of bounds"
-            if diagnostic in captured.err:
-                raise EmptyInterfaceCompilerError(diagnostic) from exc
-            raise AssertionError(captured.out + captured.err) from exc
         raise
     assert (tmp_path / f"dist/{world}.wasm").is_file()
     assert source.read_bytes() == original
+    if (language, exports) == ("python", "mixed"):
+        run_cli(tmp_path, "clean", mode=mode)
+        assert (wit / "calculator.wit").read_bytes() == contract
+        assert not (tmp_path / ".tarawasm/python-bindings").exists()
     if (language, exports) == ("c", "direct"):
         run_cli(tmp_path, "build", "--clean", mode=mode)
         assert (tmp_path / f"dist/{world}.wasm").is_file()
@@ -169,6 +156,7 @@ def test_generated_starter_builds(tmp_path, mode, language, exports, capfd):
             tmp_path,
             "wasm-tools",
             "print",
+            "--skeleton",
             "dist/calculator.wasm",
             mode=mode,
             capture_output=True,
