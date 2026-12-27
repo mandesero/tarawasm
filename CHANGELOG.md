@@ -8,6 +8,8 @@ use [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `init --existing` configures a project from its WIT and existing source
+  files without generating starter code or replacing dependency manifests.
 - Tarantool project initialization with the verified `tarantool-wasm-rs` 0.1.0
   SDK, an empty application world with configurable package/world names,
   language dependency locks and a project-local

@@ -231,6 +231,11 @@ def csharp_tool(arguments):
 @click.option(
     "--package", "wit_package", help="Package name for generated Tarantool WIT."
 )
+@click.option(
+    "--existing",
+    is_flag=True,
+    help="Use the default source file in PROJECT_DIR and skip starter generation.",
+)
 @click.option("--force", is_flag=True, help="Replace known generated project files.")
 @click.option(
     "--dry-run", is_flag=True, help="Validate and show files without writing."
@@ -249,9 +254,12 @@ def init(
     runtime_platform: str | None = None,
     sdk_only: bool = False,
     wit_package: str | None = None,
+    existing: bool = False,
 ) -> None:
     """Create a project directly from a WIT contract."""
     if target == "tarantool":
+        if existing:
+            raise click.UsageError("Cannot combine --existing with --target tarantool.")
         from tarawasm import tarantool
 
         root = project_dir.expanduser().resolve()
@@ -308,6 +316,10 @@ def init(
 
     root = project_dir.expanduser().resolve()
     source = backend.default_source
+    if existing and not (root / source).is_file():
+        raise click.UsageError(
+            f"--existing requires a source file at '{root / source}'."
+        )
     output = Path("dist") / f"{selected.name}.wasm"
     conf = Config(
         language=language,
@@ -319,7 +331,11 @@ def init(
         config_path=root / CONFIG_FILE,
     )
     try:
-        files = backend.initialize_files(selected, wit_path.resolve(), root)
+        files = (
+            backend.support_files()
+            if existing
+            else backend.initialize_files(selected, wit_path.resolve(), root)
+        )
     except (BackendError, OSError) as exc:
         raise _fail(exc)
     files[Path(CONFIG_FILE)] = _config_bytes(conf, root)
