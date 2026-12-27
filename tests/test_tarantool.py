@@ -16,6 +16,7 @@ from tarawasm import tarantool
 from tarawasm.backends.base import BackendError, Command
 from tarawasm.cli import cli
 from tarawasm.config import SUPPORTED_LANGUAGES, Config
+from tarawasm.tarantool import tool_requirements
 
 
 def tar_bytes(files):
@@ -66,7 +67,6 @@ def release(monkeypatch, tmp_path):
                 {
                     "_tarantool.py": b"# raw imports\n",
                     "twr_python_sdk/__init__.py": b"",
-                    "twr_python_sdk/_guest/patch_wasi_socket_errors.py": b"from pathlib import Path\n",
                 }
             ),
         ),
@@ -84,11 +84,11 @@ def release(monkeypatch, tmp_path):
             "sdk.crate",
             tar_bytes(
                 {
-                    "sdk/Cargo.toml": b"[package]\nname='tarantool-wasm'\nversion='0.1.0'\n"
+                    "sdk/Cargo.toml": b"[package]\nname='tarantool-wasm'\nversion='0.2.0'\n"
                 }
             ),
         ),
-        "csharp": ("Tarantool.Wasm.0.1.0.nupkg", b"nuget package"),
+        "csharp": ("Tarantool.Wasm.0.2.0.nupkg", b"nuget package"),
     }
     contents = {}
     prefix = f"tarantool-wasm-{tarantool.CATALOG['default']}-sdk"
@@ -96,7 +96,7 @@ def release(monkeypatch, tmp_path):
         contents[f"{prefix}/packages/{language}/{name}"] = data
         contents[
             f"{prefix}/wit/{language}/deps/tarantool/package.wit"
-        ] = b"""package tarantool:tarantool@0.2.0;
+        ] = b"""package tarantool:tarantool@0.3.0;
 interface database { schema-version: func() -> u32; }
 world guest { import database; }
 """
@@ -170,7 +170,7 @@ def test_custom_wit_keeps_user_exports_and_bundled_imports(release, tmp_path):
     source = tmp_path / "user.wit"
     content = """package example:users@0.1.0;
 interface users { record user { id: u32, name: string } get: func(id: u32) -> option<user>; }
-world service { include tarantool:tarantool/guest@0.2.0; export users; }
+world service { include tarantool:tarantool/guest@0.3.0; export users; }
 """
     source.write_text(content)
     result = initialize("python", "--wit", str(source), "--world", "service")
@@ -332,10 +332,10 @@ def test_unzip_rejects_traversal(tmp_path):
 def test_release_download_is_pinned(monkeypatch, tmp_path):
     captured = []
     monkeypatch.setattr(tarantool, "download", lambda *args: captured.append(args))
-    tarantool._asset("sdk.tar.gz", tmp_path / "sdk", "0.1.0")
+    tarantool._asset("sdk.tar.gz", tmp_path / "sdk", "0.2.0")
     url, _, checksum = captured[0]
-    assert "/v0.1.0/tarantool-wasm-0.1.0-sdk.tar.gz" in url
-    assert checksum == tarantool.release("0.1.0")["checksums"]["sdk.tar.gz"]
+    assert "/v0.2.0/tarantool-wasm-0.2.0-sdk.tar.gz" in url
+    assert checksum == tarantool.release("0.2.0")["checksums"]["sdk.tar.gz"]
     assert len(checksum) == hashlib.sha256().digest_size * 2
 
 
@@ -398,6 +398,25 @@ def test_sdk_minimum_parses_prefixed_version_output(monkeypatch, version, accept
     else:
         with pytest.raises(BackendError, match="tinygo >= 0.43.0"):
             tarantool.tool_requirements("go")
+
+
+def test_python_sdk_rejects_incompatible_bindings(release, tmp_path, monkeypatch):
+    assert initialize().exit_code == 0
+    conf = Config.load(tmp_path / "app")
+    monkeypatch.setattr(tarantool, "tool_requirements", tool_requirements)
+    monkeypatch.setattr(
+        tarantool.subprocess, "check_output", lambda *a, **kw: "componentize-py 0.25.1"
+    )
+    with pytest.raises(BackendError, match="componentize-py >= 0.26.0"):
+        tarantool.bind_commands(conf, ())
+    with pytest.raises(BackendError, match="componentize-py >= 0.26.0"):
+        tarantool.build_args(conf, [])
+    tool = {"tool": "componentize-py", "version": "0.25.1"}
+    report = {"tools": [tool], "ready": True}
+    tarantool.inspect_inputs(conf, report)
+    assert not report["ready"]
+    assert tool["status"] == "incompatible"
+    assert "componentize-py >= 0.26.0" in tool["detail"]
 
 
 @pytest.mark.parametrize("name", ["go.mod", "go.sum"])
@@ -520,8 +539,8 @@ def test_catalog_default_does_not_change_existing_project(
     newer = copy.deepcopy(tarantool.release(old_version))
     newer["minimum_tools"]["go"] = ["tinygo", "9.0.0"]
     newer["checksums"]["sdk.tar.gz"] = "1" * 64
-    monkeypatch.setitem(tarantool.CATALOG["releases"], "0.2.0", newer)
-    monkeypatch.setitem(tarantool.CATALOG, "default", "0.2.0")
+    monkeypatch.setitem(tarantool.CATALOG["releases"], "0.3.0", newer)
+    monkeypatch.setitem(tarantool.CATALOG, "default", "0.3.0")
     versions = []
     monkeypatch.setattr(
         tarantool,
@@ -552,7 +571,7 @@ def test_catalog_default_does_not_change_existing_project(
     )
     assert result.exit_code == 0, result.output
     new = Config.load(tmp_path / "new")
-    assert tarantool.locked_files(new)["version"] == "0.2.0"
+    assert tarantool.locked_files(new)["version"] == "0.3.0"
     assert f"v{newer['go_version']}" in (tmp_path / "new/go.mod").read_text()
     result = CliRunner().invoke(
         cli,
@@ -575,7 +594,7 @@ def test_catalog_default_does_not_change_existing_project(
     )
 
 
-@pytest.mark.parametrize("version", ["99.0.0", ""])
+@pytest.mark.parametrize("version", ["0.1.0", "99.0.0", ""])
 def test_unknown_release_is_rejected_without_download(release, tmp_path, version):
     result = initialize("python", "--tarantool-wasm-version", version)
     assert result.exit_code != 0 and "No verified" in result.output
@@ -616,77 +635,6 @@ def test_supplied_python_wit_preserves_contract_and_enables_requested_ssl(
     assert "twr_python_sdk.install" in (tmp_path / "app/main.py").read_text()
 
 
-def test_python_postprocessing_follows_locked_release(release, tmp_path, monkeypatch):
-    assert initialize().exit_code == 0
-    conf = Config.load(tmp_path / "app")
-    newer = copy.deepcopy(tarantool.release())
-    newer["python"]["patch_socket_errors"] = None
-    monkeypatch.setitem(tarantool.CATALOG["releases"], "0.2.0", newer)
-    monkeypatch.setitem(tarantool.CATALOG, "default", "0.2.0")
-    commands = tarantool.postprocess_commands(conf, tmp_path / "staged.wasm")
-    assert len(commands) == 2
-    assert commands[0].argv[:3] == ("wasm-tools", "strip", "--all")
-    assert commands[1].argv[:3] == ("python3", "-I", "-B")
-    assert commands[1].argv[-2] == str(
-        conf.project_root
-        / tarantool.SDK
-        / "python"
-        / tarantool.release("0.1.0")["python"]["patch_socket_errors"]
-    )
-
-
-@pytest.mark.parametrize("failure", ["wasm-tools", "python3", None])
-def test_python_postprocess_failure_and_dry_run_preserve_output(
-    release, tmp_path, monkeypatch, failure
-):
-    assert initialize().exit_code == 0
-    root = tmp_path / "app"
-    conf = Config.load(root)
-    output = root / conf.output
-    output.parent.mkdir()
-    output.write_bytes(b"previous successful component")
-    monkeypatch.chdir(root)
-
-    class Backend:
-        def validate_world(self, world):
-            pass
-
-        def build_command(self, conf, *, output, **kwargs):
-            return Command(("compiler", str(output)))
-
-        def finish_build_command(self, *args, **kwargs):
-            return None
-
-        def locate_artifact(self, conf, requested):
-            return requested
-
-    calls = []
-
-    def run(command, *, dry_run=False, **kwargs):
-        calls.append(command.argv[0])
-        if dry_run:
-            return
-        if command.argv[0] == "compiler":
-            Path(command.argv[1]).write_bytes(b"new unpatched component")
-        if command.argv[0] == failure:
-            raise BackendError("SDK postprocessing rejected staged output")
-
-    monkeypatch.setattr("tarawasm.cli.get_backend", lambda _: Backend())
-    monkeypatch.setattr("tarawasm.cli._run", run)
-    result = CliRunner().invoke(
-        cli, ["build", *(["--dry-run"] if failure is None else [])]
-    )
-    assert result.exit_code == (0 if failure is None else 1), result.output
-    assert output.read_bytes() == b"previous successful component"
-    assert calls == (
-        ["compiler", "wasm-tools"]
-        if failure == "wasm-tools"
-        else ["compiler", "wasm-tools", "python3"]
-    )
-    if failure is None:
-        assert not (conf.build_dir / "publish/app.wasm").exists()
-
-
 def test_supplied_python_wit_rejects_aliased_ssl_import(release, tmp_path):
     source = tmp_path / "input.wit"
     source.write_text(
@@ -695,22 +643,3 @@ def test_supplied_python_wit_rejects_aliased_ssl_import(release, tmp_path):
     result = initialize("python", "--wit", str(source), "--world", "custom")
     assert result.exit_code == 1 and "SSL import name" in result.output
     assert not (tmp_path / "app").exists()
-
-
-def test_sdk_socket_script_isolated_from_unlisted_modules(release, tmp_path):
-    assert initialize().exit_code == 0
-    conf = Config.load(tmp_path / "app")
-    sdk = conf.project_root / tarantool.SDK / "python"
-    for directory in (sdk, sdk / "twr_python_sdk/_guest"):
-        (directory / "pathlib.py").write_text(
-            "raise RuntimeError('unlisted SDK module executed')"
-        )
-    command = tarantool.postprocess_commands(conf, tmp_path / "staged.wasm")[-1]
-    subprocess.run(command.argv, cwd=conf.project_root, check=True)
-    assert not list(sdk.rglob("__pycache__"))
-    lock_path = conf.project_root / tarantool.LOCK
-    data = json.loads(lock_path.read_text())
-    del data["files"][str(Path(command.argv[-2]).relative_to(conf.project_root))]
-    lock_path.write_text(json.dumps(data))
-    with pytest.raises(BackendError, match="not pinned"):
-        tarantool.postprocess_commands(conf, tmp_path / "staged.wasm")

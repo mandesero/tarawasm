@@ -150,6 +150,9 @@ It leaves the input binary untouched. Core WebAssembly modules are not accepted.
 
 ### Build for Tarantool
 
+Tarawasm supports Tarantool-Wasm SDK 0.2.0. For projects using SDK 0.1.0,
+follow the [migration guide](docs/tarantool.md#upgrade-the-sdk).
+
 ```sh
 tarawasm init --target tarantool --lang python \
   --package example:app@0.1.0 --world app ./app
@@ -168,7 +171,7 @@ The result is `dist/app.wasm`; load it from your Tarantool application using
 SDKs support Python, JavaScript, Go, Rust and C#. C# requires Linux amd64;
 Go requires TinyGo 0.43+. Native modules support Linux x86-64 and macOS arm64
 with Tarantool 3.6+. Python initializes SDK SSL and asyncio DNS automatically.
-TLS needs host OpenSSL 3; builds are stripped for the SDK socket fix.
+TLS requires OpenSSL 3 on the host.
 The runtime defaults to the CLI host; use
 `--runtime-platform linux-x86_64` for Linux deployment.
 See [Tarantool usage and release updates](docs/tarantool.md) for other options.
