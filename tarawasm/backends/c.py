@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from importlib.resources import as_file, files
+from importlib.resources import files
 from pathlib import Path
 
 from tarawasm.wit import WitFunction, WitType
@@ -102,14 +102,9 @@ class CBackend(LanguageBackend):
     default_source = Path("component.c")
     required_tools = ("wit-bindgen", "clang", "wasm-tools")
 
-    def initialize_files(self, world, wit_path, project_root):
-        result = super().initialize_files(world, wit_path, project_root)
+    def support_files(self) -> dict[Path, str | bytes]:
         resource = files("tarawasm.lang_deps") / "wasi_snapshot_preview1.wasm"
-        with as_file(resource) as source:
-            result[Path(".tarawasm/build/c/wasi_snapshot_preview1.wasm")] = (
-                source.read_bytes()
-            )
-        return result
+        return {Path(".tarawasm/build/c") / resource.name: resource.read_bytes()}
 
     def generate_source(self, world):
         lines = [f'#include "bindings/{snake(world.name)}.h"', ""]

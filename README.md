@@ -115,6 +115,25 @@ language; change `--lang` and edit that language's generated source.
 `--world` is optional. Initialization validates WIT before writing files and
 preserves existing user source.
 
+### Start from existing source
+
+If the project already has its [default source file](#language-notes-and-packages)
+and any required manifests, use `--existing`. For example, start in a Go
+project with `main.go` and `go.mod`. The shared `go-calculator` world must
+include the [WASI CLI imports required by TinyGo](#go-rust-and-cc).
+
+```sh
+tarawasm init --existing --lang go --wit ../wit --world go-calculator
+tarawasm bind
+tarawasm build
+```
+
+Initialization writes `tarawasm.json` and, for C, the Preview 1 adapter. It
+skips starter generation and leaves source files and manifests intact.
+Subsequent tools can still update dependencies, including `go.mod` and
+`go.sum` during Go binding generation. Use a staging directory for read-only
+inputs. The `--existing` option cannot be combined with `--target tarantool`.
+
 ### Start from an existing component
 
 ```sh

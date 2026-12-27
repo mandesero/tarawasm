@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from tarawasm.backends import backend_names, get_backend
 from tarawasm.backends.base import Command
 from tarawasm.cli import cli
 from tarawasm.config import Config
@@ -51,6 +52,75 @@ def test_wit_first_init_for_each_backend(tmp_path, monkeypatch, language, source
     assert conf.source == Path(source)
     assert conf.output == Path("dist/calculator.wasm")
     assert conf.resolve_path(conf.source).is_file()
+
+
+@pytest.mark.parametrize("language", backend_names())
+def test_init_existing_skips_starters(tmp_path, monkeypatch, language):
+    wit = tmp_path / "calculator.wit"
+    wit.write_text(CALCULATOR_WIT)
+    root = tmp_path / "project"
+    backend = get_backend(language)
+    source = root / backend.default_source
+    source.parent.mkdir(parents=True)
+    source.write_text("user implementation")
+    if language == "go":
+        (root / "go.mod").write_text("module example.org/calculator\n")
+
+    def unexpected_starter(*args):
+        pytest.fail("Existing projects must bypass starter generation")
+
+    monkeypatch.setattr(backend, "initialize_files", unexpected_starter)
+    args = ["init", "--existing", "-l", language, "--wit", str(wit), str(root)]
+    result = CliRunner().invoke(cli, args)
+    assert result.exit_code == 0, result.output
+    conf = Config.load(root)
+    assert conf.resolve_path(conf.source) == source
+    assert conf.resolve_path(conf.wit_path) == wit
+    assert conf.world == "calculator"
+    assert source.read_text() == "user implementation"
+    if language == "go":
+        assert (root / "go.mod").read_text() == "module example.org/calculator\n"
+    if language == "c":
+        adapter = root / ".tarawasm/build/c/wasi_snapshot_preview1.wasm"
+        assert adapter.read_bytes().startswith(b"\0asm")
+
+
+def test_init_existing_respects_dry_run_and_force(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Path("calculator.wit").write_text(CALCULATOR_WIT)
+    Path("component.c").write_text("custom C")
+    config = Path("tarawasm.json")
+    config.write_text("old config")
+    args = ["init", "--existing", "-l", "c", "--wit", "calculator.wit"]
+    runner = CliRunner()
+    result = runner.invoke(cli, [*args, "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert "create component.c" not in result.output
+    assert "wasi_snapshot_preview1.wasm" in result.output
+    assert not Path(".tarawasm").exists()
+    assert config.read_text() == "old config"
+    result = runner.invoke(cli, args)
+    assert result.exit_code == 1
+    assert "conflict" in result.output
+    assert config.read_text() == "old config"
+    result = runner.invoke(cli, [*args, "--force"])
+    assert result.exit_code == 0, result.output
+    assert Config.load().world == "calculator"
+    assert Path("component.c").read_text() == "custom C"
+
+
+def test_init_existing_requires_source_and_rejects_target(tmp_path):
+    wit = tmp_path / "calculator.wit"
+    wit.write_text(CALCULATOR_WIT)
+    project = tmp_path / "project"
+    args = ["init", "--existing", "-l", "python", "--wit", str(wit), str(project)]
+    result = CliRunner().invoke(cli, args)
+    assert result.exit_code == 2
+    assert "main.py" in result.output
+    result = CliRunner().invoke(cli, [*args, "--target", "tarantool"])
+    assert result.exit_code == 2
+    assert "--target tarantool" in result.output
+    assert not project.exists()
 
 
 def test_init_wasm_file_is_standard_unknown_option(tmp_path, monkeypatch):
