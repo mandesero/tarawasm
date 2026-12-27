@@ -6,6 +6,8 @@ use [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-27
+
 ### Breaking changes
 
 - Tarawasm now supports only Tarantool-Wasm SDK 0.2.0 and its
@@ -217,7 +219,9 @@ use [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Refactored CLI configuration and build/test integration for the first stable
   release.
 
-[Unreleased]: https://github.com/mandesero/tarawasm/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/mandesero/tarawasm/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/mandesero/tarawasm/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/mandesero/tarawasm/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mandesero/tarawasm/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mandesero/tarawasm/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mandesero/tarawasm/releases/tag/v0.1.0

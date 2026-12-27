@@ -143,7 +143,7 @@ Default language image references are defined in
 [`catalog.json`](../tarawasm/toolchains/catalog.json). Pushes to `master` publish
 `latest-{language}` after verification. Git tags publish `{git-tag}-{language}`
 without updating `latest` or older release tags. Select a release explicitly
-with `toolchain use python --mode docker --image mandeser0/tarawasm:v0.4.0-python`
+with `toolchain use python --mode docker --image mandeser0/tarawasm:v0.5.0-python`
 (using an available release tag). Saved selections and digest locks are preserved.
 All images target `linux/amd64`; ARM hosts require
 Docker's emulation support.
