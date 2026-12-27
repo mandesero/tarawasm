@@ -93,10 +93,11 @@ tarawasm bind
 In the generated `main.py`, implement `add`:
 
 ```python
-import wit_world
+import wit
 
 
-class WitWorld(wit_world.WitWorld):
+@wit.guest
+class Calculator(wit.WorldExports):
     def add(self, a: int, b: int) -> int:
         return a + b
 ```
@@ -202,6 +203,21 @@ A failed build preserves the previous successful output.
 | C# | `csharp` | `Component.csproj`, `src/*Impl.cs` | componentize-dotnet, NativeAOT-LLVM (experimental) |
 
 ### Python
+
+The default compiler is `componentize-py 0.26.0` locally and in Docker.
+For top-level exports, use `@wit.guest` and `wit.WorldExports`
+as in the [calculator example](#create-and-build-a-component). For an
+exported interface, register its implementation with the interface's
+`guest` decorator. See [the Python example](examples/python/main.py).
+With 0.26, `tarawasm bind` writes editor bindings to
+`.tarawasm/python-bindings/` so they can coexist with the WIT sources in
+`wit/`. The compiler supplies the bindings at build time.
+Avoid naming an inline export `wit`, which conflicts with the bindings
+package. A named interface exported with `export wit;` works.
+
+To migrate from `wit_world`, run `tarawasm init` with your WIT in an empty
+directory. Use the generated imports, base classes and guest decorators to
+update your implementation.
 
 With a local toolchain, install component dependencies into the Python
 environment used by the selected `componentize-py`:

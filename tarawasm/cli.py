@@ -17,6 +17,7 @@ import click
 from tarawasm.artifacts import ArtifactManifest
 from tarawasm.backends import BackendError, backend_names, get_backend
 from tarawasm.backends.base import Command
+from tarawasm.backends.python import PythonBackend
 from tarawasm.config import CONFIG_FILE, IMPORTED_WIT_DIR, Config, ConfigError
 from tarawasm.tarantool import CATALOG as TARANTOOL_RELEASES
 from tarawasm.tarantool import dependency_locks, host_platform
@@ -728,6 +729,12 @@ def bind(
         return
     with _project_directory(conf):
         manifest = ArtifactManifest(conf.project_root, conf.state_dir)
+        # componentize-py refuses an existing package. Remove only the
+        # generated IDE stubs, never the project's wit/ directory.
+        if isinstance(backend, PythonBackend) and not dry_run:
+            for stubs in backend.generated_artifacts(conf):
+                if stubs.is_dir():
+                    manifest.clean(directory=stubs)
         before = manifest.snapshot()
         try:
             with dependency_locks(conf):

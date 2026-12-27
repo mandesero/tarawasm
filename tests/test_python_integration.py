@@ -1,11 +1,28 @@
 """Compile nested Python sources with their actual import dependencies."""
 
 import json
+import shutil
+from pathlib import Path
 
 import pytest
 from utils import CLI_MODES, cli_mode_available, run_cli
 
 from tarawasm.backends import get_backend
+
+
+@pytest.mark.parametrize("mode", CLI_MODES, ids=lambda value: f"cli:{value}")
+def test_python_example(tmp_path, mode):
+    if not cli_mode_available(mode):
+        pytest.skip(f"CLI mode '{mode}' not available")
+    if mode != "docker" and get_backend("python").doctor():
+        pytest.skip("Local Python toolchain is incomplete")
+    example = Path(__file__).resolve().parents[1] / "examples/python"
+    shutil.copytree(example / "wit", tmp_path / "wit")
+    for name in ("main.py", "tarawasm.json", "wkg.lock"):
+        shutil.copy2(example / name, tmp_path)
+    run_cli(tmp_path, "bind", mode=mode)
+    run_cli(tmp_path, "build", mode=mode)
+    assert (tmp_path / "dist/adder.wasm").is_file()
 
 
 @pytest.mark.parametrize("mode", CLI_MODES, ids=lambda value: f"cli:{value}")
@@ -26,11 +43,12 @@ def test_nested_python_source_imports(tmp_path, monkeypatch, mode, override):
     )
     source.parent.mkdir(parents=True)
     source.write_text(
-        "import wit_world\n"
+        "import wit\n"
         "from sibling import add\n"
         "from project_helper import offset\n"
         "assert add(19, 23) + offset == 42\n"
-        "class WitWorld(wit_world.WitWorld):\n"
+        "@wit.guest\n"
+        "class Calculator(wit.WorldExports):\n"
         "    def add(self, a: int, b: int) -> int:\n"
         "        return add(a, b) + offset\n"
     )

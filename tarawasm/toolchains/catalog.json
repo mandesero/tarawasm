@@ -49,8 +49,8 @@
       ]
     },
     "componentize-py": {
-      "minimum": "0.21.0",
-      "recommended": "0.25.1",
+      "minimum": "0.26.0",
+      "recommended": "0.26.0",
       "version_args": [
         "--version"
       ],

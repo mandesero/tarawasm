@@ -596,7 +596,7 @@ def test_python_initializes_ssl_and_asyncio_dns_without_application_exports(
     root = tmp_path / "app"
     source = (root / "main.py").read_text()
     assert "twr_python_sdk.install(ports=['ssl', 'asyncio_dns'])" in source
-    assert source.index("twr_python_sdk.install") < source.index("import wit_world")
+    assert source.index("twr_python_sdk.install") < source.index("import wit")
     world = tarantool.WitParser().parse(root / "wit").select_world("app")
     assert not world.exports
     assert any(

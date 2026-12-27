@@ -50,6 +50,12 @@ def ready(language, profile=None):
     }
 
 
+def test_python_toolchain_versions():
+    assert TOOLS["componentize-py"]["recommended"] == "0.26.0"
+    assert version_status("componentize-py", "0.26.0") == "ready"
+    assert version_status("componentize-py", "0.25.1") == "outdated"
+
+
 def test_versions_include_upper_bound():
     assert version_status("go", "1.25.6") == "ready"
     assert version_status("go", "1.24.9") == "outdated"
@@ -114,7 +120,7 @@ def test_discovery_checks_actual_binary_and_versions(monkeypatch):
         "python3": "3.10.0",
         "wasm-tools": "1.245.1",
         "wkg": "0.14.0",
-        "componentize-py": "0.21.0",
+        "componentize-py": "0.26.0",
     }
     monkeypatch.setattr(
         discovery,

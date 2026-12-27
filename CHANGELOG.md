@@ -6,6 +6,12 @@ use [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Breaking changes
+
+- Python projects require `componentize-py` 0.26.0 or later. Replace
+  `wit_world` imports with `wit` and register exports with guest decorators.
+  `tarawasm bind` writes editor bindings to `.tarawasm/python-bindings/`.
+
 ### Added
 
 - `init --existing` configures a project from its WIT and existing source

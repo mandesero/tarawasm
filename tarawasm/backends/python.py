@@ -4,11 +4,14 @@ import keyword
 import os
 from pathlib import Path
 
-from tarawasm.wit import WitFunction, WitWorld
+from tarawasm.config import STATE_DIR
+from tarawasm.wit import WitFunction, WitInterface, WitWorld
 
 from .base import Command, LanguageBackend
 from .base import pascal as base_pascal
 from .base import snake as base_snake
+
+BINDINGS = STATE_DIR / "python-bindings"
 
 
 def snake(name: str) -> str:
@@ -47,44 +50,45 @@ def _method(function: WitFunction, indent: str = "    ") -> list[str]:
     return lines
 
 
+def _exports(interface: WitInterface) -> str:
+    if not interface.name:
+        return "wit.exports"
+    namespace, package = interface.package.split(":")
+    name, _, version = package.partition("@")
+    if version:
+        # componentize-py groups compatible releases by their first nonzero
+        # semver component, keeping prerelease and build identifiers intact.
+        parts = version.split(".")
+        if all(part.isdigit() for part in parts):
+            if parts[0] != "0":
+                parts = parts[:1]
+            elif parts[1] != "0":
+                parts = parts[:2]
+        name += "_v" + "_".join(parts)
+    return f"wit.exports.{snake(namespace)}.{snake(name)}"
+
+
+def _resource_class(interface: WitInterface, module: str, resource: str) -> list[str]:
+    name = pascal(resource)
+    lines = [f"    class {name}({module}.{name}):"]
+    methods = [f for f in interface.functions if f.resource == resource]
+    for method in methods:
+        lines.extend(_method(method, "        "))
+    if not methods:
+        lines.append("        pass")
+    return [*lines, ""]
+
+
 class PythonBackend(LanguageBackend):
     name = "python"
     default_source = Path("main.py")
     required_tools = ("componentize-py",)
 
-    def initialize_files(self, world, wit_path, project_root):
-        files = {self.default_source: self.generate_source(world)}
-        for item in world.exports:
-            interface = item.interface
-            if interface is None or not any(
-                function.resource is not None for function in interface.functions
-            ):
-                continue
-            lines = [f"from wit_world.exports import {snake(interface.name)}", ""]
-            for resource in sorted(
-                {f.resource for f in interface.functions if f.resource is not None}
-            ):
-                lines.append(
-                    f"class {pascal(resource)}({snake(interface.name)}.{pascal(resource)}):"
-                )
-                for function in [
-                    f for f in interface.functions if f.resource == resource
-                ]:
-                    lines.extend(_method(function))
-                lines.append("")
-            files[Path(f"{snake(interface.name)}.py")] = (
-                "\n".join(lines).rstrip() + "\n"
-            )
-        return files
-
     def generate_source(self, world: WitWorld) -> str:
-        lines = ["import wit_world"]
-        if any(item.interface is not None for item in world.exports):
-            lines.append("from wit_world import exports")
-        lines.append("")
+        lines = ["import wit", ""]
         direct = [item.function for item in world.exports if item.function]
         if direct:
-            lines.append("class WitWorld(wit_world.WitWorld):")
+            lines.extend(["@wit.guest", "class WitWorld(wit.WorldExports):"])
             for function in direct:
                 lines.extend(_method(function))
             lines.append("")
@@ -92,16 +96,27 @@ class PythonBackend(LanguageBackend):
             interface = item.interface
             if interface is None:
                 continue
-            if any(function.resource is not None for function in interface.functions):
-                lines.insert(0, f"import {snake(interface.name)}")
-            lines.append(
-                f"class {pascal(interface.name)}(exports.{pascal(interface.name)}):"
+            name = interface.name or item.name
+            module = snake(name)
+            resources = sorted(
+                t.name for t in interface.types if t.kind == "resource" and t.name
             )
+            if not (interface.functions or resources):
+                # Type-only exports may lack a generated Python module.
+                continue
+            exports = _exports(interface)
+            lines.append(f"@{exports}.{module}.guest")
+            lines.append(f"class {pascal(name)}({exports}.{pascal(name)}):")
+            for resource in resources:
+                lines.extend(
+                    _resource_class(interface, f"{exports}.{module}", resource)
+                )
+            for resource in resources:
+                lines.append(f"    {snake(resource)} = {pascal(resource)}")
             functions = [f for f in interface.functions if f.kind == "freestanding"]
-            if functions:
-                for function in functions:
-                    lines.extend(_method(function))
-            else:
+            for function in functions:
+                lines.extend(_method(function))
+            if not functions and not resources:
                 lines.append("    pass")
             lines.append("")
         if not world.exports:
@@ -116,7 +131,7 @@ class PythonBackend(LanguageBackend):
                 f"--world={world}",
                 *tool_args,
                 "bindings",
-                ".",
+                str(BINDINGS),
             )
         )
 
@@ -142,4 +157,4 @@ class PythonBackend(LanguageBackend):
         )
 
     def generated_artifacts(self, conf):
-        return (conf.project_root / "wit_world",)
+        return (conf.project_root / BINDINGS,)
